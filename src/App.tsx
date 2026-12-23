@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   BarChart3, Bell, ChevronRight, CircleAlert, CloudSun, Info,
   Leaf, Menu, Recycle, Search, Sprout, Warehouse, X,
@@ -10,8 +10,10 @@ import {
   Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer,
   Tooltip, XAxis, YAxis
 } from 'recharts'
+import { DashboardOverview, ModulePage } from './ModulePages'
+import { dashboardStats, foodBalance, hsnProducts, marketPreview, solutionCards } from './module-data'
+import type { HsnProduct, NavItem, SolutionIconName } from './module-data'
 
-type NavItem = 'Dashboard' | 'Agriculture' | 'Storage' | 'Food Waste' | 'Market Prices' | 'Urgency' | 'About'
 type Theme = 'dark' | 'light' | 'white' | 'forest' | 'violet'
 
 const themes: { id: Theme; label: string; color: string }[] = [
@@ -32,14 +34,8 @@ const navItems: { label: NavItem; icon: typeof Leaf }[] = [
   { label: 'About', icon: Info },
 ]
 
-const chartData = [
-  { month: 'Jan', Demand: 200, Production: 160 },
-  { month: 'Feb', Demand: 220, Production: 230 },
-  { month: 'Mar', Demand: 240, Production: 280 },
-  { month: 'Apr', Demand: 250, Production: 310 },
-  { month: 'May', Demand: 260, Production: 320 },
-  { month: 'Jun', Demand: 290, Production: 350 },
-]
+const statIcons = { leaf: Leaf, warehouse: Warehouse, recycle: Recycle, rupee: IndianRupee }
+const solutionIcons: Record<SolutionIconName, typeof Leaf> = { tractor: Tractor, warehouse: Warehouse, recycle: Recycle }
 
 function Sidebar({ active, setActive, open, setOpen }: {
   active: NavItem
@@ -90,29 +86,22 @@ function Sidebar({ active, setActive, open, setOpen }: {
   )
 }
 
-type HsnItem = { code: string; name: string; unit: string; price: string }
-
-const hsnItems: HsnItem[] = [
-  { code: '1006', name: 'Rice', unit: '1 kg bag', price: '₹42 (illustrative)' },
-  { code: '1001', name: 'Wheat', unit: '1 kg bag', price: '₹38 (illustrative)' },
-  { code: '0702', name: 'Tomatoes', unit: '1 kg crate', price: '₹28 (illustrative)' },
-  { code: '0701', name: 'Potatoes', unit: '1 kg bag', price: '₹32 (illustrative)' },
-  { code: '0803', name: 'Bananas', unit: '1 dozen', price: '₹48 (illustrative)' },
-]
-
 function HsnLookup({ open, setOpen, onOpen }: {
   open: boolean
   setOpen: (open: boolean) => void
   onOpen: () => void
 }) {
   const [code, setCode] = useState('')
-  const [result, setResult] = useState<HsnItem | null>(null)
+  const [result, setResult] = useState<HsnProduct | null>(null)
   const [searched, setSearched] = useState(false)
 
   const lookup = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const normalizedCode = code.trim().replace(/\s/g, '')
-    setResult(hsnItems.find((item) => item.code === normalizedCode) ?? null)
+    const searchTerm = code.trim().toLowerCase()
+    setResult(hsnProducts.find((item) =>
+      item.code === searchTerm || item.name.toLowerCase().includes(searchTerm) ||
+      item.classification.toLowerCase().includes(searchTerm)
+    ) ?? null)
     setSearched(true)
   }
 
@@ -124,15 +113,16 @@ function HsnLookup({ open, setOpen, onOpen }: {
       {open && (
         <div className="hsn-popover">
           <div className="hsn-title"><strong>HSN code lookup</strong><button aria-label="Close HSN lookup" onClick={() => setOpen(false)}><X size={15} /></button></div>
-          <p>Enter a 4-digit HSN heading to see an indicative item and sample purchase details.</p>
+          <p>Search a 4-digit HSN heading, product name, or classification for a sample item and purchase details.</p>
           <form onSubmit={lookup}>
-            <input inputMode="numeric" maxLength={4} pattern="[0-9]{4}" required value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. 1006" aria-label="Four digit HSN code" />
+            <input required value={code} onChange={(event) => setCode(event.target.value)} placeholder="e.g. 1006 or rice" aria-label="HSN code or product name" />
             <button type="submit">Look up</button>
           </form>
           {searched && (result ? (
             <div className="hsn-result">
               <span className="hsn-result-code">HSN {result.code}</span>
               <strong>{result.name}</strong>
+              <span>{result.classification}</span>
               <span>Purchase unit: {result.unit}</span>
               <span>Example price: {result.price}</span>
             </div>
@@ -144,8 +134,9 @@ function HsnLookup({ open, setOpen, onOpen }: {
   )
 }
 
-function TopNavbar({ setOpen, setQuery, setAuthenticated, userName, theme, setTheme }: {
+function TopNavbar({ setOpen, query, setQuery, setAuthenticated, userName, theme, setTheme }: {
   setOpen: (open: boolean) => void
+  query: string
   setQuery: (query: string) => void
   setAuthenticated: (authenticated: boolean) => void
   userName: string
@@ -155,7 +146,6 @@ function TopNavbar({ setOpen, setQuery, setAuthenticated, userName, theme, setTh
   const [notifications, setNotifications] = useState(false)
   const [profile, setProfile] = useState(false)
   const [hsnOpen, setHsnOpen] = useState(false)
-  const [query, updateQuery] = useState('')
 
   return (
     <header className="topbar">
@@ -167,10 +157,7 @@ function TopNavbar({ setOpen, setQuery, setAuthenticated, userName, theme, setTh
           <Search size={18} />
           <input
             value={query}
-            onChange={(event) => {
-              updateQuery(event.target.value)
-              setQuery(event.target.value)
-            }}
+            onChange={(event) => setQuery(event.target.value)}
             placeholder="Search solutions..."
             aria-label="Search solutions"
           />
@@ -349,10 +336,10 @@ function SolutionCard({ type, icon: Icon, title, description, image, onLearn }: 
 function DemandChart() {
   return (
     <article className="panel chart-panel">
-      <div className="panel-heading"><h3>Food Demand vs Production</h3><button aria-label="Chart options">•••</button></div>
+      <div className="panel-heading"><h3>Food Demand vs Production</h3><span className="sample-chart-label">Demo index</span></div>
       <div className="chart-wrap">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData} margin={{ top: 8, right: 5, left: -28, bottom: 0 }}>
+          <AreaChart data={foodBalance} margin={{ top: 8, right: 5, left: -28, bottom: 0 }}>
             <defs>
               <linearGradient id="demandFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#087bff" stopOpacity={0.28} />
@@ -368,8 +355,8 @@ function DemandChart() {
             <YAxis domain={[100, 400]} ticks={[100, 200, 300, 400]} tick={{ fill: '#7e91aa', fontSize: 10 }} axisLine={false} tickLine={false} />
             <Tooltip contentStyle={{ background: '#08172d', border: '1px solid #183c65', borderRadius: 10 }} />
             <Legend wrapperStyle={{ fontSize: 11, paddingTop: 4 }} />
-            <Area type="monotone" dataKey="Demand" stroke="#087bff" strokeWidth={2.5} fill="url(#demandFill)" activeDot={{ r: 5 }} />
-            <Area type="monotone" dataKey="Production" stroke="#20f45a" strokeWidth={2.5} fill="url(#productionFill)" activeDot={{ r: 5 }} />
+            <Area type="monotone" dataKey="demand" name="Demand" stroke="#087bff" strokeWidth={2.5} fill="url(#demandFill)" activeDot={{ r: 5 }} />
+            <Area type="monotone" dataKey="supply" name="Production" stroke="#20f45a" strokeWidth={2.5} fill="url(#productionFill)" activeDot={{ r: 5 }} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
@@ -377,18 +364,13 @@ function DemandChart() {
   )
 }
 
-function MarketPanel() {
-  const markets = [
-    { name: 'Rice', price: '₹42/kg', trend: '↑ +2%', icon: '🌾', tone: 'green' },
-    { name: 'Wheat', price: '₹38/kg', trend: '↓ +1%', icon: '🌾', tone: 'orange' },
-    { name: 'Tomato', price: '₹28/kg', trend: '↑ +3%', icon: '🍅', tone: 'red' },
-  ]
+function MarketPanel({ navigate }: { navigate: (item: NavItem) => void }) {
   return (
     <article className="panel market-panel">
-      <div className="panel-heading"><h3>Market Prices</h3><button className="view-all">View All <ChevronRight size={13} /></button></div>
+      <div className="panel-heading"><h3>Market Prices</h3><button className="view-all" onClick={() => navigate('Market Prices')}>View All <ChevronRight size={13} /></button></div>
       <div className="market-sample-note">Illustrative sample prices · not live market data</div>
       <div className="market-list">
-        {markets.map((item) => (
+        {marketPreview.map((item) => (
           <div className="market-row" key={item.name}>
             <div className={`market-icon ${item.tone}`}>{item.icon}</div>
             <div className="market-name"><strong>{item.name}</strong><span>{item.price}</span></div>
@@ -415,90 +397,88 @@ function ImpactPanel() {
   )
 }
 
-function SectionView({ active }: { active: NavItem }) {
-  const content: Record<NavItem, { title: string; text: string }> = {
-    Dashboard: { title: 'Dashboard', text: '' },
-    Agriculture: { title: 'Agricultural Solutions', text: 'Modern crop planning, efficient irrigation, quality seeds and region-specific productivity insights.' },
-    Storage: { title: 'Storage Facilities', text: 'Warehouse availability, cold-chain readiness and grain storage capacity across key regions.' },
-    'Food Waste': { title: 'Food Waste & Redistribution', text: 'Track preventable waste and connect surplus food with local donation and redistribution opportunities.' },
-    'Market Prices': { title: 'Market Price Overview', text: 'Review product price trends and regional market movement for informed agricultural decisions.' },
-    Urgency: { title: 'Urgency Alerts', text: 'Review current weather, supply and food access alerts that need immediate attention.' },
-    About: { title: 'About FoodShield', text: 'FoodShield supports a secure, sustainable food future through smarter agriculture, storage and distribution.' },
-  }
-  if (active === 'Dashboard') return null
-  return (
-    <section className="section-view">
-      <div className="section-kicker">FOODSHIELD / {active.toUpperCase()}</div>
-      <h1>{content[active].title}</h1>
-      <p>{content[active].text}</p>
-      <div className="section-grid">
-        {[['Coverage', '12 regions'], ['Active insights', '24 updates'], ['Network status', 'Operational']].map(([title, value]) =>
-          <article key={title}><small>{title}</small><strong>{value}</strong></article>
-        )}
-      </div>
-    </section>
-  )
+const routeByItem: Record<NavItem, string> = {
+  Dashboard: '/',
+  Agriculture: '/agriculture',
+  Storage: '/storage',
+  'Food Waste': '/food-waste',
+  'Market Prices': '/market-prices',
+  Urgency: '/urgency',
+  About: '/about',
+}
+
+function itemFromPath(pathname: string): NavItem {
+  return navItems.find(({ label }) => routeByItem[label] === pathname)?.label ?? 'Dashboard'
 }
 
 export default function App() {
-  const [active, setActive] = useState<NavItem>('Dashboard')
+  const [active, setActive] = useState<NavItem>(() => itemFromPath(window.location.pathname))
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [authenticated, setAuthenticated] = useState(false)
   const [userName, setUserName] = useState('')
   const [theme, setTheme] = useState<Theme>('dark')
-  const dashboard = useMemo(() => active === 'Dashboard', [active])
   const normalizedQuery = query.trim().toLowerCase()
-  const solutions = [
-    { type: 'green' as const, icon: Tractor, title: 'Increase Agricultural Production', description: 'Use modern farming techniques like drip irrigation and quality seeds.', image: 'https://images.unsplash.com/photo-1627920769541-daa658ed6b59?auto=format&fit=crop&w=900&q=85', target: 'Agriculture' as NavItem },
-    { type: 'blue' as const, icon: Warehouse, title: 'Improve Storage Facilities', description: 'Build modern warehouses and cold storage.', image: 'https://images.unsplash.com/photo-1508514177221-188b1cf16e9d?auto=format&fit=crop&w=900&q=85', target: 'Storage' as NavItem },
-    { type: 'purple' as const, icon: Recycle, title: 'Reduce Food Wastage', description: 'Donate surplus food and minimize waste.', image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=900&q=85', target: 'Food Waste' as NavItem },
-  ].filter((solution) =>
+  const solutions = solutionCards.filter((solution) =>
     !normalizedQuery || `${solution.title} ${solution.description}`.toLowerCase().includes(normalizedQuery)
   )
+  const navigate = (item: NavItem) => {
+    const path = routeByItem[item]
+    if (window.location.pathname !== path) window.history.pushState({ page: item }, '', path)
+    setActive(item)
+    setDrawerOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  useEffect(() => {
+    const syncWithHistory = () => setActive(itemFromPath(window.location.pathname))
+    window.addEventListener('popstate', syncWithHistory)
+    return () => window.removeEventListener('popstate', syncWithHistory)
+  }, [])
 
   return (
     authenticated ? (
       <div className="app-shell" data-theme={theme}>
-        <Sidebar active={active} setActive={setActive} open={drawerOpen} setOpen={setDrawerOpen} />
+        <Sidebar active={active} setActive={navigate} open={drawerOpen} setOpen={setDrawerOpen} />
         <main className="main-content">
           <TopNavbar
             setOpen={setDrawerOpen}
+            query={query}
             setQuery={setQuery}
             setAuthenticated={setAuthenticated}
             userName={userName}
             theme={theme}
             setTheme={setTheme}
           />
-          {dashboard ? (
+          {active === 'Dashboard' ? (
             <div className="dashboard">
-              <Hero navigate={setActive} />
+              <Hero navigate={navigate} />
+              <DashboardOverview navigate={navigate} />
               <section className="stats-grid" aria-label="Dashboard statistics">
-                <StatCard icon={Leaf} title="Total Production" value="330 MT" trend="+8%" direction="up" tone="green" />
-                <StatCard icon={Warehouse} title="Storage Available" value="78%" trend="+5%" direction="up" tone="blue" />
-                <StatCard icon={Recycle} title="Food Waste" value="12%" trend="-3%" direction="down" tone="orange" />
-                <StatCard icon={IndianRupee} title="Average Food Price" value="₹42/kg" trend="-2%" direction="down" tone="purple" />
+                {dashboardStats.map((stat) => (
+                  <StatCard key={stat.title} icon={statIcons[stat.icon]} title={stat.title} value={stat.value} trend={stat.trend} direction={stat.direction} tone={stat.tone} />
+                ))}
               </section>
               <section className="solutions-grid" id="solutions">
                 {solutions.length ? solutions.map((solution) => (
                   <SolutionCard
                     key={solution.title}
                     type={solution.type}
-                    icon={solution.icon}
+                    icon={solutionIcons[solution.icon]}
                     title={solution.title}
                     description={solution.description}
                     image={solution.image}
-                    onLearn={() => setActive(solution.target)}
+                    onLearn={() => navigate(solution.target)}
                   />
                 )) : <p className="no-results">No solutions match “{query}”. Try searching for farming, storage, or food.</p>}
               </section>
               <section className="bottom-grid">
                 <DemandChart />
-                <MarketPanel />
+                <MarketPanel navigate={navigate} />
                 <ImpactPanel />
               </section>
             </div>
-          ) : <SectionView active={active} />}
+          ) : <ModulePage active={active} globalSearch={query} />}
         </main>
       </div>
     ) : <LoginPage onLogin={(name) => { setUserName(name); setAuthenticated(true) }} />
